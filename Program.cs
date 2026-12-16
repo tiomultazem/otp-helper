@@ -411,6 +411,7 @@ namespace OTPHelper
             public ProgressBar Pbar;
             public Button BtnCopy;
             public string CurrentCode;
+            public long CurrentStep;
         }
 
         public MainForm()
@@ -890,9 +891,6 @@ namespace OTPHelper
                 };
                 btnCopy.FlatAppearance.BorderSize = 0;
                 btnCopy.HandleCreated += (s, e) => UIUtils.SetRounded(btnCopy, 12);
-                string copyCode = code;
-                btnCopy.Click += (s, e) => CopyCode(copyCode, btnCopy);
-                lblCode.Click += (s, e) => CopyCode(copyCode, btnCopy);
 
                 // --- 4. Countdown Timer & Bar ---
                 int rem = item.Period - (int)(now % item.Period);
@@ -916,15 +914,20 @@ namespace OTPHelper
                 card.Controls.AddRange(new Control[] { lblName, lblIssuer, btnDel, lblCode, btnCopy, pbar, lblTimer });
                 cardsLayout.Controls.Add(card);
 
-                activeCards[item.Id] = new CardWidgets
+                var cardWidgets = new CardWidgets
                 {
                     Item = item,
                     LblCode = lblCode,
                     LblTimer = lblTimer,
                     Pbar = pbar,
                     BtnCopy = btnCopy,
-                    CurrentCode = code
+                    CurrentCode = code,
+                    CurrentStep = now / item.Period
                 };
+                activeCards[item.Id] = cardWidgets;
+
+                btnCopy.Click += (s, e) => CopyCode(cardWidgets.CurrentCode, btnCopy);
+                lblCode.Click += (s, e) => CopyCode(cardWidgets.CurrentCode, btnCopy);
             }
         }
 
@@ -1228,13 +1231,15 @@ namespace OTPHelper
                 card.LblTimer.Text = rem + "s";
                 card.LblTimer.ForeColor = rem <= 5 ? Color.FromArgb(248, 113, 113) : Color.FromArgb(148, 163, 184);
 
-                if (rem == period || card.CurrentCode == "ERROR")
+                long step = now / period;
+                if (step != card.CurrentStep || card.CurrentCode == "ERROR")
                 {
                     try
                     {
                         string secret = Crypto.Decrypt(card.Item.EncryptedSecret, card.Item.Iv, masterPassword, saltBytes);
                         string code = Totp.Generate(secret, card.Item.Digits, card.Item.Period, card.Item.Algorithm);
                         card.CurrentCode = code;
+                        card.CurrentStep = step;
                         string fmt = code != "ERROR" && code.Length >= 6 ? code.Substring(0, code.Length / 2) + " " + code.Substring(code.Length / 2) : code;
                         card.LblCode.Text = fmt;
                     }
