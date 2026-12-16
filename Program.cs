@@ -32,6 +32,175 @@ namespace OTPHelper
         }
     }
 
+    public class DoubleBufferedPanel : Panel
+    {
+        public DoubleBufferedPanel()
+        {
+            this.DoubleBuffered = true;
+            this.ResizeRedraw = true;
+        }
+    }
+
+    public class ClickableLabel : Label
+    {
+        public ClickableLabel()
+        {
+            this.SetStyle(ControlStyles.StandardDoubleClick, false);
+        }
+    }
+
+    /// <summary>
+    /// Vertical scroll container with slim dark-mode pill scrollbar and zero horizontal overflow.
+    /// </summary>
+    public class DarkScrollPanel : DoubleBufferedPanel
+    {
+        private readonly DoubleBufferedPanel content;
+        private readonly DoubleBufferedPanel track;
+        private int scrollY;
+        private int contentHeight;
+        private bool dragging;
+        private int dragStartMouseY;
+        private int dragStartScrollY;
+        private bool hoveringThumb;
+
+        public Panel ContentPanel { get { return content; } }
+        public int ViewportWidth { get { return Math.Max(0, this.ClientSize.Width - track.Width); } }
+
+        public DarkScrollPanel()
+        {
+            this.BackColor = Color.FromArgb(15, 17, 26);
+
+            content = new DoubleBufferedPanel
+            {
+                Location = new Point(0, 0),
+                BackColor = Color.FromArgb(15, 17, 26)
+            };
+
+            track = new DoubleBufferedPanel
+            {
+                Dock = DockStyle.Right,
+                Width = 10,
+                BackColor = Color.FromArgb(15, 17, 26),
+                Cursor = Cursors.Hand
+            };
+
+            track.Paint += OnTrackPaint;
+            track.MouseDown += OnTrackMouseDown;
+            track.MouseMove += OnTrackMouseMove;
+            track.MouseUp += (s, e) => { dragging = false; };
+            track.MouseEnter += (s, e) => { hoveringThumb = true; track.Invalidate(); };
+            track.MouseLeave += (s, e) => { hoveringThumb = false; track.Invalidate(); };
+
+            this.Controls.Add(content);
+            this.Controls.Add(track);
+
+            this.Resize += (s, e) => SyncLayout();
+        }
+
+        public void SetContentHeight(int height)
+        {
+            contentHeight = Math.Max(0, height);
+            SyncLayout();
+        }
+
+        public void ScrollBy(int deltaPixels)
+        {
+            int maxScroll = Math.Max(0, contentHeight - this.ClientSize.Height);
+            int next = Math.Max(0, Math.Min(maxScroll, scrollY + deltaPixels));
+            if (next != scrollY)
+            {
+                scrollY = next;
+                content.Top = -scrollY;
+                track.Invalidate();
+            }
+        }
+
+        private void SyncLayout()
+        {
+            int vw = ViewportWidth;
+            int vh = Math.Max(0, this.ClientSize.Height);
+            int maxScroll = Math.Max(0, contentHeight - vh);
+            if (scrollY > maxScroll) scrollY = maxScroll;
+            content.Bounds = new Rectangle(0, -scrollY, vw, Math.Max(vh, contentHeight));
+            track.Invalidate();
+        }
+
+        private Rectangle GetThumbRect()
+        {
+            int vh = this.ClientSize.Height;
+            if (contentHeight <= vh || vh <= 0) return Rectangle.Empty;
+
+            int trackPad = 4;
+            int trackH = Math.Max(1, vh - trackPad * 2);
+            int thumbH = Math.Max(28, (int)((double)vh / contentHeight * trackH));
+            int maxScroll = contentHeight - vh;
+            int maxThumbY = Math.Max(0, trackH - thumbH);
+            int thumbY = trackPad + (maxScroll > 0 ? (int)((double)scrollY / maxScroll * maxThumbY) : 0);
+            return new Rectangle(2, thumbY, 6, thumbH);
+        }
+
+        private void OnTrackPaint(object sender, PaintEventArgs e)
+        {
+            Rectangle thumb = GetThumbRect();
+            if (thumb.IsEmpty) return;
+
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            Color c = (dragging || hoveringThumb) ? Color.FromArgb(90, 102, 132) : Color.FromArgb(52, 60, 82);
+            using (var brush = new SolidBrush(c))
+            using (var path = new GraphicsPath())
+            {
+                int r = 6;
+                path.AddArc(thumb.X, thumb.Y, r, r, 180, 90);
+                path.AddArc(thumb.Right - r, thumb.Y, r, r, 270, 90);
+                path.AddArc(thumb.Right - r, thumb.Bottom - r, r, r, 0, 90);
+                path.AddArc(thumb.X, thumb.Bottom - r, r, r, 90, 90);
+                path.CloseFigure();
+                e.Graphics.FillPath(brush, path);
+            }
+        }
+
+        private void OnTrackMouseDown(object sender, MouseEventArgs e)
+        {
+            Rectangle thumb = GetThumbRect();
+            if (thumb.IsEmpty) return;
+
+            if (thumb.Contains(e.Location))
+            {
+                dragging = true;
+                dragStartMouseY = e.Y;
+                dragStartScrollY = scrollY;
+            }
+            else
+            {
+                int vh = this.ClientSize.Height;
+                int trackH = Math.Max(1, vh - 8);
+                int maxScroll = Math.Max(0, contentHeight - vh);
+                int maxThumbY = Math.Max(1, trackH - thumb.Height);
+                double ratio = Math.Max(0.0, Math.Min(1.0, (double)(e.Y - 4 - thumb.Height / 2) / maxThumbY));
+                scrollY = (int)(ratio * maxScroll);
+                content.Top = -scrollY;
+                track.Invalidate();
+            }
+        }
+
+        private void OnTrackMouseMove(object sender, MouseEventArgs e)
+        {
+            if (!dragging) return;
+            int vh = this.ClientSize.Height;
+            Rectangle thumb = GetThumbRect();
+            if (thumb.IsEmpty) return;
+
+            int trackH = Math.Max(1, vh - 8);
+            int maxThumbY = Math.Max(1, trackH - thumb.Height);
+            int maxScroll = Math.Max(0, contentHeight - vh);
+            int dy = e.Y - dragStartMouseY;
+            int next = dragStartScrollY + (int)((double)dy / maxThumbY * maxScroll);
+            scrollY = Math.Max(0, Math.Min(maxScroll, next));
+            content.Top = -scrollY;
+            track.Invalidate();
+        }
+    }
+
     // =======================================================================
     // Data Models
     // =======================================================================
@@ -88,57 +257,71 @@ namespace OTPHelper
             return hash == expectedHashBase64;
         }
 
-        public static void Encrypt(string plainText, string password, byte[] salt, out string cipherBase64, out string ivBase64)
+        public static byte[] DeriveKey(string password, byte[] salt)
         {
             using (var kdf = new Rfc2898DeriveBytes(password, salt, 100000))
             {
-                byte[] key = kdf.GetBytes(32);
-                using (var aes = Aes.Create())
-                {
-                    aes.KeySize = 256;
-                    aes.Key = key;
-                    aes.GenerateIV();
-                    ivBase64 = Convert.ToBase64String(aes.IV);
+                return kdf.GetBytes(32);
+            }
+        }
 
-                    using (var ms = new MemoryStream())
+        public static void EncryptWithKey(string plainText, byte[] key, out string cipherBase64, out string ivBase64)
+        {
+            using (var aes = Aes.Create())
+            {
+                aes.KeySize = 256;
+                aes.Key = key;
+                aes.GenerateIV();
+                ivBase64 = Convert.ToBase64String(aes.IV);
+
+                using (var ms = new MemoryStream())
+                {
+                    using (var cs = new CryptoStream(ms, aes.CreateEncryptor(), CryptoStreamMode.Write))
                     {
-                        using (var cs = new CryptoStream(ms, aes.CreateEncryptor(), CryptoStreamMode.Write))
-                        {
-                            byte[] plainBytes = Encoding.UTF8.GetBytes(plainText);
-                            cs.Write(plainBytes, 0, plainBytes.Length);
-                            cs.FlushFinalBlock();
-                        }
-                        cipherBase64 = Convert.ToBase64String(ms.ToArray());
+                        byte[] plainBytes = Encoding.UTF8.GetBytes(plainText);
+                        cs.Write(plainBytes, 0, plainBytes.Length);
+                        cs.FlushFinalBlock();
                     }
+                    cipherBase64 = Convert.ToBase64String(ms.ToArray());
                 }
             }
         }
 
-        public static string Decrypt(string cipherBase64, string ivBase64, string password, byte[] salt)
+        public static string DecryptWithKey(string cipherBase64, string ivBase64, byte[] key)
         {
-            using (var kdf = new Rfc2898DeriveBytes(password, salt, 100000))
+            byte[] iv = Convert.FromBase64String(ivBase64);
+            byte[] cipherBytes = Convert.FromBase64String(cipherBase64);
+
+            using (var aes = Aes.Create())
             {
-                byte[] key = kdf.GetBytes(32);
-                byte[] iv = Convert.FromBase64String(ivBase64);
-                byte[] cipherBytes = Convert.FromBase64String(cipherBase64);
+                aes.KeySize = 256;
+                aes.Key = key;
+                aes.IV = iv;
 
-                using (var aes = Aes.Create())
+                using (var ms = new MemoryStream())
                 {
-                    aes.KeySize = 256;
-                    aes.Key = key;
-                    aes.IV = iv;
-
-                    using (var ms = new MemoryStream())
+                    using (var cs = new CryptoStream(ms, aes.CreateDecryptor(), CryptoStreamMode.Write))
                     {
-                        using (var cs = new CryptoStream(ms, aes.CreateDecryptor(), CryptoStreamMode.Write))
-                        {
-                            cs.Write(cipherBytes, 0, cipherBytes.Length);
-                            cs.FlushFinalBlock();
-                        }
-                        return Encoding.UTF8.GetString(ms.ToArray());
+                        cs.Write(cipherBytes, 0, cipherBytes.Length);
+                        cs.FlushFinalBlock();
                     }
+                    return Encoding.UTF8.GetString(ms.ToArray());
                 }
             }
+        }
+
+        public static void Encrypt(string plainText, string password, byte[] salt, out string cipherBase64, out string ivBase64)
+        {
+            byte[] key = DeriveKey(password, salt);
+            try { EncryptWithKey(plainText, key, out cipherBase64, out ivBase64); }
+            finally { Array.Clear(key, 0, key.Length); }
+        }
+
+        public static string Decrypt(string cipherBase64, string ivBase64, string password, byte[] salt)
+        {
+            byte[] key = DeriveKey(password, salt);
+            try { return DecryptWithKey(cipherBase64, ivBase64, key); }
+            finally { Array.Clear(key, 0, key.Length); }
         }
     }
 
@@ -390,7 +573,7 @@ namespace OTPHelper
     // =======================================================================
     public class MainForm : Form
     {
-        private string masterPassword;
+        private byte[] derivedKey;
         private byte[] saltBytes;
         private VaultData currentVault;
         private System.Windows.Forms.Timer tickTimer;
@@ -398,20 +581,38 @@ namespace OTPHelper
         private NotifyIcon trayIcon;
         private Image appLogo;
 
+        private const string AppVersion = "v1.0.2";
+
         private Panel contentPanel;
         private TextBox txtSearch;
-        private FlowLayoutPanel cardsLayout;
+        private DarkScrollPanel cardsViewport;
+        private List<CardWidgets> orderedCards = new List<CardWidgets>();
         private Dictionary<string, CardWidgets> activeCards = new Dictionary<string, CardWidgets>();
 
         private class CardWidgets
         {
+            public Panel Card;
             public OtpItem Item;
+            public Label LblIssuer;
+            public Label LblName;
             public Label LblCode;
             public Label LblTimer;
             public ProgressBar Pbar;
             public Button BtnCopy;
+            public Button BtnDel;
+            public System.Windows.Forms.Timer NameTimer;
+            public System.Windows.Forms.Timer CopyTimer;
             public string CurrentCode;
             public long CurrentStep;
+        }
+
+        private void ClearDerivedKey()
+        {
+            if (derivedKey != null)
+            {
+                Array.Clear(derivedKey, 0, derivedKey.Length);
+                derivedKey = null;
+            }
         }
 
         public MainForm()
@@ -440,7 +641,21 @@ namespace OTPHelper
                 }
             };
 
-            Application.AddMessageFilter(new ActivityFilter(() => lastActivity = DateTime.UtcNow));
+            Application.AddMessageFilter(new ActivityFilter(
+                () => lastActivity = DateTime.UtcNow,
+                (delta) =>
+                {
+                    if (cardsViewport != null && !cardsViewport.IsDisposed && cardsViewport.Visible && Form.ActiveForm == this)
+                    {
+                        Point pt = cardsViewport.PointToClient(Cursor.Position);
+                        if (cardsViewport.ClientRectangle.Contains(pt))
+                        {
+                            int step = (int)Math.Round((-delta / 120.0) * 48);
+                            if (step == 0) step = delta > 0 ? -24 : 24;
+                            cardsViewport.ScrollBy(step);
+                        }
+                    }
+                }));
             lastActivity = DateTime.UtcNow;
 
             tickTimer = new System.Windows.Forms.Timer { Interval = 1000 };
@@ -510,10 +725,22 @@ namespace OTPHelper
             trayIcon.DoubleClick += (s, e) => { this.Show(); this.WindowState = FormWindowState.Normal; this.BringToFront(); };
         }
 
+        private void ClearCardTimers()
+        {
+            foreach (var cw in orderedCards)
+            {
+                if (cw.NameTimer != null) { cw.NameTimer.Stop(); cw.NameTimer.Dispose(); }
+                if (cw.CopyTimer != null) { cw.CopyTimer.Stop(); cw.CopyTimer.Dispose(); }
+            }
+        }
+
         private void ClearContent()
         {
-            contentPanel.Controls.Clear();
+            ClearCardTimers();
+            cardsViewport = null;
+            orderedCards.Clear();
             activeCards.Clear();
+            contentPanel.Controls.Clear();
         }
 
         // --- Screen: Setup Master Password ---
@@ -575,7 +802,8 @@ namespace OTPHelper
                 var v = new VaultData { MasterHash = hash, Salt = Convert.ToBase64String(salt) };
                 Storage.Save(v);
 
-                masterPassword = txtPw.Text;
+                ClearDerivedKey();
+                derivedKey = Crypto.DeriveKey(txtPw.Text, salt);
                 saltBytes = salt;
                 ShowDashboard();
             };
@@ -591,7 +819,7 @@ namespace OTPHelper
         private void ShowLogin()
         {
             ClearContent();
-            masterPassword = null;
+            ClearDerivedKey();
 
             var p = new Panel { Size = new Size(350, 360), BackColor = Color.FromArgb(23, 26, 40) };
             p.Location = new Point((contentPanel.Width - p.Width) / 2, (contentPanel.Height - p.Height) / 2);
@@ -652,7 +880,8 @@ namespace OTPHelper
                     Storage.Save(v);
                     currentVault = v;
 
-                    masterPassword = txtPw.Text;
+                    ClearDerivedKey();
+                    derivedKey = Crypto.DeriveKey(txtPw.Text, salt);
                     saltBytes = salt;
                     ShowDashboard();
                 }
@@ -733,26 +962,18 @@ namespace OTPHelper
 
             nav.Controls.AddRange(new Control[] { brand, btnAdd, btnChPw, btnAbout, btnLock, txtSearch });
 
-            // Scrollable Container for cards
-            cardsLayout = new FlowLayoutPanel
-            {
-                Dock = DockStyle.Fill,
-                AutoScroll = true,
-                FlowDirection = FlowDirection.TopDown,
-                WrapContents = false,
-                Padding = new Padding(0, 10, 0, 10),
-                BackColor = Color.FromArgb(15, 17, 26)
-            };
-
-            cardsLayout.Resize += (s, e) => AdjustCardWidths();
+            // Scrollable Container for cards (custom dark scrollbar, no horizontal overflow)
+            cardsViewport = new DarkScrollPanel { Dock = DockStyle.Fill };
+            cardsViewport.Resize += (s, e) => AdjustCardWidths();
 
             var footerPanel = new Panel { Dock = DockStyle.Bottom, Height = 22, BackColor = Color.FromArgb(15, 17, 26) };
             var lblFoot = new Label { Text = "2026 © made with ❤️, Gilang Wahyu Prasetyo", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Color.FromArgb(75, 85, 99), Font = new Font("Segoe UI", 7.5f) };
             footerPanel.Controls.Add(lblFoot);
 
-            contentPanel.Controls.Add(cardsLayout);
+            contentPanel.Controls.Add(cardsViewport);
             contentPanel.Controls.Add(footerPanel);
             contentPanel.Controls.Add(nav);
+            contentPanel.PerformLayout();
 
             currentVault = Storage.Load();
             RenderCards();
@@ -760,35 +981,44 @@ namespace OTPHelper
 
         private void AdjustCardWidths()
         {
-            int clientW = cardsLayout.ClientSize.Width;
-            if (clientW <= 0) return;
+            if (cardsViewport == null || orderedCards.Count == 0) return;
 
-            int cardW = Math.Min(390, Math.Max(320, clientW - 24));
-            int leftPad = Math.Max(0, (clientW - cardW) / 2);
+            int viewW = cardsViewport.ViewportWidth;
+            if (viewW <= 0) return;
 
-            foreach (Control c in cardsLayout.Controls)
+            int cardW = Math.Min(390, Math.Max(300, viewW - 24));
+            int leftX = Math.Max(12, (viewW - cardW) / 2);
+            int y = 10;
+            const int cardH = 105;
+            const int gap = 12;
+
+            Panel container = cardsViewport.ContentPanel;
+            container.SuspendLayout();
+            foreach (var cw in orderedCards)
             {
-                if (c is Panel)
-                {
-                    c.Size = new Size(cardW, 105);
-                    c.Margin = new Padding(leftPad, 0, leftPad, 12);
-
-                    foreach (Control inner in c.Controls)
-                    {
-                        if (inner is Button && inner.Text == "✕") inner.Left = cardW - 32;
-                        else if (inner is Button && inner.Text.Contains("Salin")) inner.Left = cardW - 90;
-                        else if (inner is ProgressBar) inner.Left = cardW - 165;
-                        else if (inner is Label && inner.Text.EndsWith("s")) inner.Left = cardW - 160;
-                    }
-
-                    UIUtils.SetRounded(c, 16);
-                }
+                cw.Card.Bounds = new Rectangle(leftX, y, cardW, cardH);
+                cw.LblIssuer.MaximumSize = new Size(cardW - 56, 18);
+                cw.LblName.MaximumSize = new Size(cardW - 56, 22);
+                cw.BtnDel.Left = cardW - 32;
+                cw.BtnCopy.Left = cardW - 90;
+                cw.Pbar.Left = cardW - 165;
+                cw.LblTimer.Left = cardW - 160;
+                UIUtils.SetRounded(cw.Card, 16);
+                y += cardH + gap;
             }
+            container.ResumeLayout();
+            cardsViewport.SetContentHeight(y);
         }
 
         private void RenderCards()
         {
-            cardsLayout.Controls.Clear();
+            if (cardsViewport == null) return;
+
+            ClearCardTimers();
+            Panel container = cardsViewport.ContentPanel;
+            container.SuspendLayout();
+            container.Controls.Clear();
+            orderedCards.Clear();
             activeCards.Clear();
 
             string q = (txtSearch.Text ?? "").Trim().ToLowerInvariant();
@@ -798,52 +1028,48 @@ namespace OTPHelper
 
             if (items.Count == 0)
             {
-                var lblEmpty = new Label { Text = "Tidak ada akun OTP.\nKlik '+ Tambah' untuk mulai.", AutoSize = true, ForeColor = Color.FromArgb(100, 116, 139), Font = new Font("Segoe UI", 10.5f), Margin = new Padding(20, 30, 0, 0) };
-                cardsLayout.Controls.Add(lblEmpty);
+                var lblEmpty = new Label { Text = "Tidak ada akun OTP.\nKlik '+ Tambah' untuk mulai.", AutoSize = true, ForeColor = Color.FromArgb(100, 116, 139), Font = new Font("Segoe UI", 10.5f), Location = new Point(20, 30) };
+                container.Controls.Add(lblEmpty);
+                container.ResumeLayout();
+                cardsViewport.SetContentHeight(100);
                 return;
             }
 
-            int clientW = cardsLayout.ClientSize.Width;
-            int cardW = Math.Min(390, Math.Max(320, clientW > 0 ? clientW - 24 : 380));
-            int leftPad = Math.Max(0, (clientW - cardW) / 2);
+            int viewW = cardsViewport.ViewportWidth;
+            int cardW = Math.Min(390, Math.Max(300, viewW > 0 ? viewW - 24 : 380));
             long now = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
 
             foreach (var item in items)
             {
-                var card = new Panel { Size = new Size(cardW, 105), BackColor = Color.FromArgb(24, 28, 42), Margin = new Padding(leftPad, 0, leftPad, 12) };
+                var card = new DoubleBufferedPanel { Size = new Size(cardW, 105), BackColor = Color.FromArgb(24, 28, 42) };
                 card.HandleCreated += (s, e) => UIUtils.SetRounded(card, 16);
                 card.Resize += (s, e) => UIUtils.SetRounded(card, 16);
 
-                // --- 1. Account Name (Copyable on click!) ---
-                var lblName = new Label
-                {
-                    Text = item.Name,
-                    Font = new Font("Segoe UI", 11, FontStyle.Bold),
-                    AutoSize = true,
-                    Location = new Point(14, 10),
-                    ForeColor = Color.White,
-                    Cursor = Cursors.Hand
-                };
-                string accountName = item.Name;
-                lblName.Click += (s, e) =>
-                {
-                    Clipboard.SetText(accountName);
-                    string orig = lblName.Text;
-                    lblName.Text = "✓ " + orig;
-                    lblName.ForeColor = Color.FromArgb(52, 211, 153);
-                    var t = new System.Windows.Forms.Timer { Interval = 1200 };
-                    t.Tick += (st, et) => { lblName.Text = orig; lblName.ForeColor = Color.White; t.Stop(); t.Dispose(); };
-                    t.Start();
-                };
-
+                // --- 1. Issuer / App Title Label (Top, non-copyable) ---
                 var lblIssuer = new Label
                 {
                     Text = string.IsNullOrEmpty(item.Issuer) ? "TOTP" : item.Issuer,
                     ForeColor = Color.FromArgb(148, 163, 184),
                     AutoSize = true,
-                    Location = new Point(15, 32),
-                    Font = new Font("Segoe UI", 8f)
+                    AutoEllipsis = true,
+                    MaximumSize = new Size(cardW - 56, 18),
+                    Location = new Point(14, 10),
+                    Font = new Font("Segoe UI", 8f, FontStyle.Bold)
                 };
+
+                // --- 2. Account Name / Username (Copyable on click!) ---
+                var lblName = new ClickableLabel
+                {
+                    Text = item.Name,
+                    Font = new Font("Segoe UI", 11, FontStyle.Bold),
+                    AutoSize = true,
+                    AutoEllipsis = true,
+                    MaximumSize = new Size(cardW - 56, 22),
+                    Location = new Point(14, 27),
+                    ForeColor = Color.White,
+                    Cursor = Cursors.Hand
+                };
+                string accountName = item.Name;
 
                 // Delete button (Top Right)
                 var btnDel = new Button
@@ -861,18 +1087,18 @@ namespace OTPHelper
                 btnDel.FlatAppearance.BorderSize = 0;
                 btnDel.Click += (s, e) => DeleteItem(item);
 
-                // --- 2. OTP Code (Large, Futuristic Neon Cyan) ---
-                string secret = Crypto.Decrypt(item.EncryptedSecret, item.Iv, masterPassword, saltBytes);
+                // --- 3. OTP Code (Large, Futuristic Neon Cyan) ---
+                string secret = Crypto.DecryptWithKey(item.EncryptedSecret, item.Iv, derivedKey);
                 string code = Totp.Generate(secret, item.Digits, item.Period, item.Algorithm);
                 string fmt = code != "ERROR" && code.Length >= 6 ? code.Substring(0, code.Length / 2) + " " + code.Substring(code.Length / 2) : code;
 
-                var lblCode = new Label
+                var lblCode = new ClickableLabel
                 {
                     Text = fmt,
                     Font = new Font("Consolas", 18, FontStyle.Bold),
                     ForeColor = Color.FromArgb(56, 189, 248),
                     AutoSize = true,
-                    Location = new Point(14, 55),
+                    Location = new Point(14, 57),
                     Cursor = Cursors.Hand
                 };
 
@@ -912,45 +1138,110 @@ namespace OTPHelper
                 };
 
                 card.Controls.AddRange(new Control[] { lblName, lblIssuer, btnDel, lblCode, btnCopy, pbar, lblTimer });
-                cardsLayout.Controls.Add(card);
+                container.Controls.Add(card);
 
                 var cardWidgets = new CardWidgets
                 {
+                    Card = card,
                     Item = item,
+                    LblIssuer = lblIssuer,
+                    LblName = lblName,
                     LblCode = lblCode,
                     LblTimer = lblTimer,
                     Pbar = pbar,
                     BtnCopy = btnCopy,
+                    BtnDel = btnDel,
                     CurrentCode = code,
                     CurrentStep = now / item.Period
                 };
+                orderedCards.Add(cardWidgets);
                 activeCards[item.Id] = cardWidgets;
 
-                btnCopy.Click += (s, e) => CopyCode(cardWidgets.CurrentCode, btnCopy);
-                lblCode.Click += (s, e) => CopyCode(cardWidgets.CurrentCode, btnCopy);
+                lblName.Click += (s, e) => CopyName(cardWidgets, accountName);
+                btnCopy.Click += (s, e) => CopyCode(cardWidgets);
+                lblCode.Click += (s, e) => CopyCode(cardWidgets);
             }
+
+            container.ResumeLayout();
+            AdjustCardWidths();
         }
 
-        private void CopyCode(string code, Button btn)
+        private static void CopyToClipboardFast(string text)
         {
-            if (string.IsNullOrEmpty(code) || code == "ERROR") return;
-            Clipboard.SetText(code);
-            btn.Text = "✓ Tersalin";
-            btn.BackColor = Color.FromArgb(22, 163, 74);
+            try { Clipboard.SetDataObject(text, true, 3, 25); }
+            catch { try { Clipboard.SetText(text); } catch { } }
+        }
 
-            var t = new System.Windows.Forms.Timer { Interval = 1500 };
-            t.Tick += (s, e) => { btn.Text = "📋 Salin"; btn.BackColor = Color.FromArgb(37, 99, 235); t.Stop(); t.Dispose(); };
-            t.Start();
+        private void CopyName(CardWidgets cw, string accountName)
+        {
+            cw.LblName.Text = "✓ " + accountName;
+            cw.LblName.ForeColor = Color.FromArgb(52, 211, 153);
+            cw.LblName.Refresh();
+
+            CopyToClipboardFast(accountName);
+
+            if (cw.NameTimer == null)
+            {
+                cw.NameTimer = new System.Windows.Forms.Timer { Interval = 1200 };
+                cw.NameTimer.Tick += (s, e) =>
+                {
+                    cw.NameTimer.Stop();
+                    if (!cw.LblName.IsDisposed)
+                    {
+                        cw.LblName.Text = accountName;
+                        cw.LblName.ForeColor = Color.White;
+                    }
+                };
+            }
+            cw.NameTimer.Stop();
+            cw.NameTimer.Start();
+        }
+
+        private void CopyCode(CardWidgets cw)
+        {
+            string code = cw.CurrentCode;
+            if (string.IsNullOrEmpty(code) || code == "ERROR") return;
+
+            cw.BtnCopy.Text = "✓ Tersalin";
+            cw.BtnCopy.BackColor = Color.FromArgb(22, 163, 74);
+            cw.BtnCopy.Refresh();
+
+            CopyToClipboardFast(code);
+
+            if (cw.CopyTimer == null)
+            {
+                cw.CopyTimer = new System.Windows.Forms.Timer { Interval = 1500 };
+                cw.CopyTimer.Tick += (s, e) =>
+                {
+                    cw.CopyTimer.Stop();
+                    if (!cw.BtnCopy.IsDisposed)
+                    {
+                        cw.BtnCopy.Text = "📋 Salin";
+                        cw.BtnCopy.BackColor = Color.FromArgb(37, 99, 235);
+                    }
+                };
+            }
+            cw.CopyTimer.Stop();
+            cw.CopyTimer.Start();
 
             // Auto-clear clipboard after 30s
-            new Thread(() =>
+            var clearThread = new Thread(() =>
             {
                 Thread.Sleep(30000);
-                this.Invoke((Action)(() =>
+                try
                 {
-                    try { if (Clipboard.GetText() == code) Clipboard.Clear(); } catch { }
-                }));
-            }).Start();
+                    if (!this.IsDisposed && this.IsHandleCreated)
+                    {
+                        this.Invoke((Action)(() =>
+                        {
+                            try { if (Clipboard.GetText() == code) Clipboard.Clear(); } catch { }
+                        }));
+                    }
+                }
+                catch { }
+            });
+            clearThread.IsBackground = true;
+            clearThread.Start();
         }
 
         private void DeleteItem(OtpItem item)
@@ -1069,7 +1360,7 @@ namespace OTPHelper
 
                 string enc;
                 string iv;
-                Crypto.Encrypt(cleanedSec, masterPassword, saltBytes, out enc, out iv);
+                Crypto.EncryptWithKey(cleanedSec, derivedKey, out enc, out iv);
 
                 var newItem = new OtpItem
                 {
@@ -1150,7 +1441,8 @@ namespace OTPHelper
                 currentVault.Salt = Convert.ToBase64String(newSalt);
                 Storage.Save(currentVault);
 
-                masterPassword = txtNew.Text;
+                ClearDerivedKey();
+                derivedKey = Crypto.DeriveKey(txtNew.Text, newSalt);
                 saltBytes = newSalt;
                 dlg.Close();
             };
@@ -1187,7 +1479,7 @@ namespace OTPHelper
                 topY += 56;
             }
 
-            var lblTitle = new Label { Text = "OTP Helper v1.0", Font = new Font("Segoe UI", 13, FontStyle.Bold), AutoSize = true, Location = new Point((dlg.ClientSize.Width - 130) / 2, topY), ForeColor = Color.White };
+            var lblTitle = new Label { Text = "OTP Helper " + AppVersion, Font = new Font("Segoe UI", 13, FontStyle.Bold), AutoSize = false, Size = new Size(310, 28), Location = new Point(25, topY), TextAlign = ContentAlignment.MiddleCenter, ForeColor = Color.White };
             topY += 28;
 
             var lblAuthor = new Label { Text = "Gilang Wahyu Prasetyo\n© 2026 Kabupaten Tabalong", AutoSize = false, Size = new Size(310, 34), Location = new Point(25, topY), TextAlign = ContentAlignment.MiddleCenter, ForeColor = Color.FromArgb(148, 163, 184), Font = new Font("Segoe UI", 8.5f) };
@@ -1211,13 +1503,13 @@ namespace OTPHelper
 
         private void OnTick(object sender, EventArgs e)
         {
-            if (masterPassword != null && currentVault != null && currentVault.AutoLock5Min && (DateTime.UtcNow - lastActivity).TotalMinutes >= 5)
+            if (derivedKey != null && currentVault != null && currentVault.AutoLock5Min && (DateTime.UtcNow - lastActivity).TotalMinutes >= 5)
             {
                 LockApp();
                 return;
             }
 
-            if (masterPassword == null || activeCards.Count == 0) return;
+            if (derivedKey == null || activeCards.Count == 0) return;
 
             long now = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
 
@@ -1236,7 +1528,7 @@ namespace OTPHelper
                 {
                     try
                     {
-                        string secret = Crypto.Decrypt(card.Item.EncryptedSecret, card.Item.Iv, masterPassword, saltBytes);
+                        string secret = Crypto.DecryptWithKey(card.Item.EncryptedSecret, card.Item.Iv, derivedKey);
                         string code = Totp.Generate(secret, card.Item.Digits, card.Item.Period, card.Item.Algorithm);
                         card.CurrentCode = code;
                         card.CurrentStep = step;
@@ -1250,7 +1542,7 @@ namespace OTPHelper
 
         private void LockApp()
         {
-            masterPassword = null;
+            ClearDerivedKey();
             ShowLogin();
         }
     }
@@ -1261,15 +1553,30 @@ namespace OTPHelper
     public class ActivityFilter : IMessageFilter
     {
         private readonly Action onActivity;
-        public ActivityFilter(Action onActivity) { this.onActivity = onActivity; }
+        private readonly Action<int> onMouseWheel;
+        public ActivityFilter(Action onActivity, Action<int> onMouseWheel)
+        {
+            this.onActivity = onActivity;
+            this.onMouseWheel = onMouseWheel;
+        }
         public bool PreFilterMessage(ref Message m)
         {
             const int WM_KEYDOWN = 0x0100;
             const int WM_MOUSEMOVE = 0x0200;
             const int WM_LBUTTONDOWN = 0x0201;
+            const int WM_MOUSEWHEEL = 0x020A;
             if (m.Msg == WM_KEYDOWN || m.Msg == WM_MOUSEMOVE || m.Msg == WM_LBUTTONDOWN)
             {
                 if (onActivity != null) onActivity();
+            }
+            else if (m.Msg == WM_MOUSEWHEEL)
+            {
+                if (onActivity != null) onActivity();
+                if (onMouseWheel != null)
+                {
+                    int delta = (short)(unchecked((int)(long)m.WParam) >> 16);
+                    onMouseWheel(delta);
+                }
             }
             return false;
         }
