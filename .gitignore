@@ -22,6 +22,7 @@ build/
 dist/
 *.spec
 *.py
+!decrypt.py
 requirements.txt
 pyinstall.bat
 r.bat
