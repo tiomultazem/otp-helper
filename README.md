@@ -1,17 +1,17 @@
 # OTP Helper
 
-Aplikasi desktop Windows ringan untuk menyimpan secret dan mengenerate kode 2FA (TOTP) secara offline.
+Aplikasi desktop Windows ringan untuk menyimpan OTP mu secara offline.
 
 ## Kelebihan
 
-- **Satu file ringan tanpa instalasi:** Dibangun sebagai aplikasi native Windows (.NET Framework) tanpa Electron, runtime browser, atau dependensi eksternal. Dapat dikompilasi langsung memakai `csc.exe` bawaan Windows.
+- **Satu file ringan tanpa instalasi:** Dibangun sebagai aplikasi tunggal native Windows.
 - **Offline penuh & vault lokal terenkripsi:** Tanpa koneksi server atau sinkronisasi cloud. Setiap secret dienkripsi lokal di `data/vault.json`.
 - **Salin username & OTP sekali klik:** Klik username untuk menyalin nama akun, atau klik kode/tombol untuk menyalin OTP dengan pembersihan clipboard otomatis setelah 30 detik.
 - **Ringkas di system tray:** Minimalkan ke system tray dengan opsi kunci otomatis setelah 5 menit tidak aktif atau terkunci saat aplikasi ditutup.
 
 ## Download & Cara Pakai
 
-1. Unduh binary `OTP-Helper.exe` siap pakai melalui halaman [GitHub Releases](https://github.com/tiomultazem/otp-helper/releases) (atau kompilasi mandiri dengan menjalankan `build_native.bat`).
+1. Unduh aplikasi `OTP-Helper.exe` siap pakai di halaman [Releases](https://github.com/tiomultazem/otp-helper/releases) (atau kompilasi mandiri dengan menjalankan `build_native.bat`).
 2. Jalankan `OTP-Helper.exe`.
 3. Buat master password (minimal 6 karakter) saat pertama kali dibuka.
 
@@ -26,7 +26,7 @@ Gunakan **Aegis Authenticator** (atau aplikasi open-source sejenis seperti 2FAS/
    - Pilih format **Aegis JSON** dan **pastikan opsi Encrypt aktif**, lalu masukkan password.
    - **JANGAN pernah ekspor Plaintext**, agar secret tidak bocor selama proses pemindahan.
 4. **Dekripsi Brankas di PC:**
-   - **Tanpa instal Python (Rekomendasi):** Jalankan `decryptor.bat` (double-click atau *drag & drop* file `.json` ke `decryptor.bat`), lalu masukkan password Aegis. Daftar secret hanya ditampilkan di layar tanpa menulis file polos ke disk.
+   - **Tanpa instal Python (Rekomendasi):** Jalankan `decryptor.bat` (double-click atau *drag & drop* file `.json` ke `decryptor.bat`), lalu masukkan password Aegis. Daftar secret hanya ditampilkan di layar terminal tanpa menulis file polos ke disk.
    - **Jika memakai Python:** `pip install cryptography` lalu jalankan `python decrypt.py --input file-ekspor.json`.
 5. **Simpan ke OTP Helper:** Klik `+ Tambah`, isi `Nama Akun` dan `Issuer`, salin nilai `Secret` ke kolom `Secret Key (Base32)`, lalu klik `Simpan`.
 
@@ -39,4 +39,4 @@ Gunakan **Aegis Authenticator** (atau aplikasi open-source sejenis seperti 2FAS/
 
 ---
 
-2026 made with ❤️, Gilang Wahyu Prasetyo © BPS Kabupaten Tabalong
+2026 made with ❤️, Tio Multazem
