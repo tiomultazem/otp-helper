@@ -58,6 +58,143 @@ namespace OTPHelper
         public override Color SeparatorLight { get { return Color.FromArgb(24, 28, 42); } }
     }
 
+    public class DarkComboBox : ComboBox
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RECT
+        {
+            public int Left;
+            public int Top;
+            public int Right;
+            public int Bottom;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct COMBOBOXINFO
+        {
+            public int cbSize;
+            public RECT rcItem;
+            public RECT rcButton;
+            public int stateButton;
+            public IntPtr hwndCombo;
+            public IntPtr hwndItem;
+            public IntPtr hwndList;
+        }
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool GetComboBoxInfo(IntPtr hwndCombo, ref COMBOBOXINFO pcbi);
+
+        [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+        private static extern int SetWindowTheme(IntPtr hWnd, string pszSubAppName, string pszSubIdList);
+
+        public DarkComboBox()
+        {
+            this.DropDownStyle = ComboBoxStyle.DropDownList;
+            this.DrawMode = DrawMode.OwnerDrawFixed;
+            this.FlatStyle = FlatStyle.Flat;
+            this.BackColor = Color.FromArgb(28, 32, 48);
+            this.ForeColor = Color.White;
+            this.ItemHeight = 21;
+            this.IntegralHeight = false;
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            try
+            {
+                SetWindowTheme(this.Handle, "DarkMode_CFD", null);
+                var cbi = new COMBOBOXINFO();
+                cbi.cbSize = Marshal.SizeOf(typeof(COMBOBOXINFO));
+                if (GetComboBoxInfo(this.Handle, ref cbi) && cbi.hwndList != IntPtr.Zero)
+                    SetWindowTheme(cbi.hwndList, "DarkMode_Explorer", null);
+            }
+            catch { }
+        }
+
+        protected override void OnDrawItem(DrawItemEventArgs e)
+        {
+            if (e.Index < 0 || e.Index >= this.Items.Count) return;
+
+            bool isEdit = (e.State & DrawItemState.ComboBoxEdit) == DrawItemState.ComboBoxEdit;
+            bool isSelected = !isEdit && ((e.State & DrawItemState.Selected) == DrawItemState.Selected);
+
+            Color bg = isSelected ? Color.FromArgb(37, 99, 235) : Color.FromArgb(28, 32, 48);
+            Color fg = this.Enabled ? Color.White : Color.FromArgb(100, 116, 139);
+
+            using (var br = new SolidBrush(bg))
+                e.Graphics.FillRectangle(br, e.Bounds);
+
+            string text = GetItemText(this.Items[e.Index]);
+            var textRect = new Rectangle(e.Bounds.X + 5, e.Bounds.Y, Math.Max(1, e.Bounds.Width - 7), e.Bounds.Height);
+            TextFormatFlags flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+            TextRenderer.DrawText(e.Graphics, text, this.Font, textRect, fg, flags);
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            const int WM_PAINT = 0x000F;
+            if (m.Msg != WM_PAINT || this.DropDownStyle == ComboBoxStyle.Simple || !this.IsHandleCreated)
+                return;
+
+            using (Graphics g = Graphics.FromHwnd(this.Handle))
+            {
+                int w = this.ClientSize.Width;
+                int h = this.ClientSize.Height;
+                if (w <= 2 || h <= 2) return;
+
+                int btnW = SystemInformation.VerticalScrollBarWidth;
+                Rectangle rectBtn = new Rectangle(Math.Max(1, w - btnW - 1), 1, btnW, Math.Max(1, h - 2));
+                try
+                {
+                    var cbi = new COMBOBOXINFO();
+                    cbi.cbSize = Marshal.SizeOf(typeof(COMBOBOXINFO));
+                    if (GetComboBoxInfo(this.Handle, ref cbi) && cbi.rcButton.Right > cbi.rcButton.Left)
+                    {
+                        int bx = Math.Max(1, cbi.rcButton.Left);
+                        int bw = Math.Max(btnW, w - bx - 1);
+                        rectBtn = new Rectangle(bx, 1, bw, Math.Max(1, h - 2));
+                    }
+                }
+                catch { }
+
+                // Cover native Win32 light inner bevel around text box
+                using (var innerPen = new Pen(Color.FromArgb(28, 32, 48), 2))
+                    g.DrawRectangle(innerPen, 1, 1, Math.Max(1, w - 3), Math.Max(1, h - 3));
+
+                Color btnFill = this.Enabled ? Color.FromArgb(38, 43, 63) : Color.FromArgb(26, 30, 44);
+                using (var brBtn = new SolidBrush(btnFill))
+                    g.FillRectangle(brBtn, rectBtn);
+
+                using (var divPen = new Pen(Color.FromArgb(51, 65, 85), 1))
+                    g.DrawLine(divPen, rectBtn.Left, 1, rectBtn.Left, h - 2);
+
+                int cx = rectBtn.X + rectBtn.Width / 2;
+                int cy = rectBtn.Y + rectBtn.Height / 2;
+                Color arrowCol = this.Enabled ? Color.FromArgb(203, 213, 225) : Color.FromArgb(100, 116, 139);
+                var prevSmooth = g.SmoothingMode;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var arrowPen = new Pen(arrowCol, 1.6f))
+                {
+                    g.DrawLines(arrowPen, new Point[]
+                    {
+                        new Point(cx - 4, cy - 2),
+                        new Point(cx, cy + 2),
+                        new Point(cx + 4, cy - 2)
+                    });
+                }
+                g.SmoothingMode = prevSmooth;
+
+                Color borderCol = (this.Focused || this.DroppedDown)
+                    ? Color.FromArgb(59, 130, 246)
+                    : Color.FromArgb(51, 65, 85);
+                using (var outerPen = new Pen(borderCol, 1))
+                    g.DrawRectangle(outerPen, 0, 0, w - 1, h - 1);
+            }
+        }
+    }
+
     public class DoubleBufferedPanel : Panel
     {
         public DoubleBufferedPanel()
@@ -3587,13 +3724,10 @@ namespace OTPHelper
             })
             {
                 var lblMode = new Label { Text = "Sumber Impor:", Location = new Point(20, 14), AutoSize = true, ForeColor = Color.FromArgb(148, 163, 184) };
-                var cmbMode = new ComboBox
+                var cmbMode = new DarkComboBox
                 {
-                    DropDownStyle = ComboBoxStyle.DropDownList,
                     Width = 390,
                     Location = new Point(20, 34),
-                    BackColor = Color.FromArgb(28, 32, 48),
-                    ForeColor = Color.White,
                     Font = new Font("Segoe UI", 9f)
                 };
                 cmbMode.Items.Add("Tambah Manual / 1 URI");
@@ -3613,17 +3747,17 @@ namespace OTPHelper
                 var txtIss = new TextBox { Width = 390, Location = new Point(0, 184), BackColor = Color.FromArgb(28, 32, 48), ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
 
                 var lblDig = new Label { Text = "Digits:", Location = new Point(0, 222), AutoSize = true, ForeColor = Color.FromArgb(148, 163, 184) };
-                var cmbDig = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 118, Location = new Point(0, 242), BackColor = Color.FromArgb(28, 32, 48), ForeColor = Color.White };
+                var cmbDig = new DarkComboBox { Width = 118, Location = new Point(0, 242), Font = new Font("Segoe UI", 9f) };
                 cmbDig.Items.AddRange(new object[] { "6", "8" });
                 cmbDig.SelectedIndex = 0;
 
                 var lblPer = new Label { Text = "Period (detik):", Location = new Point(134, 222), AutoSize = true, ForeColor = Color.FromArgb(148, 163, 184) };
-                var cmbPer = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 118, Location = new Point(134, 242), BackColor = Color.FromArgb(28, 32, 48), ForeColor = Color.White };
+                var cmbPer = new DarkComboBox { Width = 118, Location = new Point(134, 242), Font = new Font("Segoe UI", 9f) };
                 cmbPer.Items.AddRange(new object[] { "30", "60", "90" });
                 cmbPer.SelectedIndex = 0;
 
                 var lblAlg = new Label { Text = "Algoritma:", Location = new Point(268, 222), AutoSize = true, ForeColor = Color.FromArgb(148, 163, 184) };
-                var cmbAlg = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 122, Location = new Point(268, 242), BackColor = Color.FromArgb(28, 32, 48), ForeColor = Color.White };
+                var cmbAlg = new DarkComboBox { Width = 122, Location = new Point(268, 242), Font = new Font("Segoe UI", 9f) };
                 cmbAlg.Items.AddRange(new object[] { "SHA-1", "SHA-256", "SHA-512" });
                 cmbAlg.SelectedIndex = 0;
                 pnlManual.Controls.AddRange(new Control[] { lblUri, txtUri, lblName, txtName, lblSec, txtSec, lblIss, txtIss, lblDig, cmbDig, lblPer, cmbPer, lblAlg, cmbAlg });
@@ -3659,14 +3793,10 @@ namespace OTPHelper
 
                 // Panel 2: Pindai QR (Webcam + Gambar)
                 var pnlQr = new Panel { Location = new Point(20, 66), Size = new Size(390, 392), BackColor = Color.Transparent, Visible = false };
-                var cmbCam = new ComboBox
+                var cmbCam = new DarkComboBox
                 {
                     Location = new Point(0, 0),
-                    Size = new Size(272, 26),
-                    DropDownStyle = ComboBoxStyle.DropDownList,
-                    BackColor = Color.FromArgb(28, 32, 48),
-                    ForeColor = Color.White,
-                    FlatStyle = FlatStyle.Flat,
+                    Width = 272,
                     Font = new Font("Segoe UI", 9f)
                 };
                 if (devices.Count > 0)
@@ -4427,7 +4557,7 @@ namespace OTPHelper
             })
             {
                 var lblMode = new Label { Text = "Format Ekspor:", Location = new Point(20, 14), AutoSize = true, ForeColor = Color.FromArgb(148, 163, 184) };
-                var cmbMode = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 354, Location = new Point(20, 34), BackColor = Color.FromArgb(28, 32, 48), ForeColor = Color.White };
+                var cmbMode = new DarkComboBox { Width = 354, Location = new Point(20, 34), Font = new Font("Segoe UI", 9f) };
                 cmbMode.Items.Add("QR Batch (Google Auth / Aegis)");
                 cmbMode.Items.Add("QR Per Akun (Aegis / Standar)");
                 cmbMode.Items.Add("Encrypted JSON (Aegis / decrypt.py)");
