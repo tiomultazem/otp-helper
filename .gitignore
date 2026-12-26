@@ -5,13 +5,18 @@ data/
 *.pid
 otp_helper.pid
 *export*.json
+otp-helper-aegis-*.json
+*aegis*.json
 *.tmp
 
-# Native Executables & Build Artifacts
+# Native Executables, Dependencies & Build Artifacts
 *.exe
+*.dll
+*.zip
 *.pdb
 *.obj
 *.ico
+*.lnk
 
 # Legacy Python & PyInstaller
 venv/

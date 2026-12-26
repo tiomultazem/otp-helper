@@ -356,21 +356,59 @@ $js.MaxJsonLength = [int]::MaxValue
 $db = $js.DeserializeObject($dbJson)
 
 Write-Host "`n============================================================" -ForegroundColor DarkGray
-Write-Host " HASIL DEKRIPSI (Hanya di memori, tidak disimpan ke disk)" -ForegroundColor Green
+Write-Host " HASIL DEKRIPSI OTPAUTH URI (Tidak disimpan ke disk)" -ForegroundColor Green
 Write-Host "============================================================`n" -ForegroundColor DarkGray
 
-$idx = 1
 foreach ($e in $db["entries"]) {
-    $name = $e["name"]
-    $issuer = $e["issuer"]
+    $type = "totp"
+    if ($e.ContainsKey("type") -and $null -ne $e["type"] -and -not [string]::IsNullOrWhiteSpace($e["type"].ToString())) {
+        $type = $e["type"].ToString().Trim().ToLowerInvariant()
+    }
+    $name = if ($e.ContainsKey("name") -and $null -ne $e["name"]) { $e["name"].ToString().Trim() } else { "" }
+    $issuer = if ($e.ContainsKey("issuer") -and $null -ne $e["issuer"]) { $e["issuer"].ToString().Trim() } else { "" }
     $info = $e["info"]
-    $secret = $info["secret"]
-    $digits = $info["digits"]
-    $period = $info["period"]
-    $algo = $info["algo"]
-    Write-Host ("[{0}] {1} | {2}" -f $idx, $issuer, $name) -ForegroundColor White
-    Write-Host ("    Secret : {0}   ({1}, {2}d, {3}s)" -f $secret, $algo, $digits, $period) -ForegroundColor Cyan
-    $idx++
+    $secret = if ($null -ne $info -and $info.ContainsKey("secret") -and $null -ne $info["secret"]) { $info["secret"].ToString().Trim() } else { "" }
+
+    if ([string]::IsNullOrEmpty($secret)) {
+        Write-Host ("[SKIP] {0} | {1} (secret kosong)" -f $issuer, $name) -ForegroundColor Yellow
+        continue
+    }
+    if ($type -ne "totp" -and $type -ne "hotp") {
+        Write-Host ("[SKIP] {0} | {1} (tipe '{2}' tidak kompatibel dengan otpauth:// standar)" -f $issuer, $name, $type) -ForegroundColor Yellow
+        continue
+    }
+
+    if (-not [string]::IsNullOrEmpty($issuer) -and -not [string]::IsNullOrEmpty($name)) {
+        $label = [Uri]::EscapeDataString($issuer) + ":" + [Uri]::EscapeDataString($name)
+    } elseif (-not [string]::IsNullOrEmpty($name)) {
+        $label = [Uri]::EscapeDataString($name)
+    } elseif (-not [string]::IsNullOrEmpty($issuer)) {
+        $label = [Uri]::EscapeDataString($issuer)
+    } else {
+        $label = "Account"
+    }
+
+    $algo = if ($info.ContainsKey("algo") -and $null -ne $info["algo"]) { $info["algo"].ToString().Trim().ToUpperInvariant() } else { "SHA1" }
+    $digits = if ($info.ContainsKey("digits") -and $null -ne $info["digits"]) { $info["digits"] } else { 6 }
+
+    $parts = New-Object System.Collections.Generic.List[string]
+    $parts.Add("secret=" + [Uri]::EscapeDataString($secret))
+    if (-not [string]::IsNullOrEmpty($issuer)) {
+        $parts.Add("issuer=" + [Uri]::EscapeDataString($issuer))
+    }
+    $parts.Add("algorithm=" + [Uri]::EscapeDataString($algo))
+    $parts.Add("digits=" + $digits)
+
+    if ($type -eq "totp") {
+        $period = if ($info.ContainsKey("period") -and $null -ne $info["period"]) { $info["period"] } else { 30 }
+        $parts.Add("period=" + $period)
+    } else {
+        $counter = if ($info.ContainsKey("counter") -and $null -ne $info["counter"]) { $info["counter"] } else { 0 }
+        $parts.Add("counter=" + $counter)
+    }
+
+    $uri = "otpauth://" + $type + "/" + $label + "?" + ($parts -join "&")
+    Write-Host $uri -ForegroundColor Cyan
 }
 
-Write-Host "`n[PERINGATAN] Tutup jendela ini setelah selesai menyalin secret!" -ForegroundColor Yellow
+Write-Host "`n[PERINGATAN] Tutup jendela ini setelah selesai menyalin URI!" -ForegroundColor Yellow
